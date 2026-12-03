@@ -96,42 +96,16 @@ class HomeScreenController extends GetxController {
           limit:
               Get.find<SettingsScreenController>().noOfHomeScreenContent.value);
       if (contentType == "TR") {
-        final index = homeContentListMap
-            .indexWhere((element) => element['title'] == "Trending");
-        if (index != -1 && index != 0) {
-          quickPicks.value = QuickPicks(
-              List<MediaItem>.from(homeContentListMap[index]["contents"]),
-              title: "Trending");
-        } else if (index == -1) {
-          List charts = await _musicServices.getCharts(contentType);
-          final index = charts.indexWhere((element) =>
-              element['title'] ==
-              (contentType == "TMV" ? "Top Music Videos" : "Trending"));
-          if (index != -1) {
-            quickPicks.value = QuickPicks(
-                List<MediaItem>.from(charts[index]["contents"]),
-                title: charts[index]['title']);
-            middleContentTemp.addAll(charts);
-          }
+        final con = _takeSongsSection(homeContentListMap, "Trending");
+        if (con != null) {
+          quickPicks.value = QuickPicks(List<MediaItem>.from(con["contents"]),
+              title: con["title"] ?? "Trending");
         }
       } else if (contentType == "TMV") {
-        final index = homeContentListMap
-            .indexWhere((element) => element['title'] == "Top music videos");
-        if (index != -1 && index != 0) {
-          final con = homeContentListMap.removeAt(index);
+        final con = _takeSongsSection(homeContentListMap, "Top music videos");
+        if (con != null) {
           quickPicks.value = QuickPicks(List<MediaItem>.from(con["contents"]),
-              title: con["title"]);
-        } else if (index == -1) {
-          List charts = await _musicServices.getCharts(contentType);
-          final index = charts.indexWhere((element) =>
-              element['title'] ==
-              (contentType == "TMV" ? "Top Music Videos" : "Trending"));
-          if (index != -1) {
-            quickPicks.value = QuickPicks(
-                List<MediaItem>.from(charts[index]["contents"]),
-                title: charts[index]["title"]);
-            middleContentTemp.addAll(charts);
-          }
+              title: con["title"] ?? "Top Music Videos");
         }
       } else if (contentType == "BOLI") {
         try {
@@ -151,11 +125,15 @@ class HomeScreenController extends GetxController {
       }
 
       if (quickPicks.value.songList.isEmpty) {
-        final index = homeContentListMap
-            .indexWhere((element) => element['title'] == "Quick picks");
-        final con = homeContentListMap.removeAt(index);
-        quickPicks.value = QuickPicks(List<MediaItem>.from(con["contents"]),
-            title: "Quick picks");
+        // YouTube Music stopped returning a dedicated "Quick picks" shelf, so
+        // fall back to the first section that actually contains songs and then
+        // to charts / the first album or playlist on the home page.
+        final con = _takeSongsSection(homeContentListMap, "Quick picks") ??
+            await _fallbackSongs(homeContentListMap);
+        if (con != null) {
+          quickPicks.value = QuickPicks(List<MediaItem>.from(con["contents"]),
+              title: con["title"] ?? "Quick picks");
+        }
       }
 
       middleContent.value = _setContentList(middleContentTemp);
@@ -172,7 +150,93 @@ class HomeScreenController extends GetxController {
       printERROR("Home Content not loaded due to ${r.message}");
       await Future.delayed(const Duration(seconds: 1));
       networkError.value = !silent;
+    } catch (e) {
+      printERROR("Home Content not loaded due to $e");
+      networkError.value = !silent;
     }
+  }
+
+  /// Removes and returns a home section that contains playable songs.
+  /// [preferredTitle] is used when it still exists, otherwise the first songs
+  /// section is taken. Returns null when no songs section is available.
+  Map<String, dynamic>? _takeSongsSection(List<dynamic> sections,
+      [String? preferredTitle]) {
+    int index = -1;
+    if (preferredTitle != null) {
+      bool hasSongs(int i) {
+        final contents = sections[i]['contents'];
+        return contents is List &&
+            contents.isNotEmpty &&
+            contents.first is MediaItem;
+      }
+
+      index = sections
+          .indexWhere((element) => element['title'] == preferredTitle);
+      if (index == -1) {
+        final query = preferredTitle.toLowerCase();
+        index = sections.indexWhere((element) =>
+            (element['title'] ?? '').toString().toLowerCase().contains(query));
+      }
+      if (index != -1 && !hasSongs(index)) index = -1;
+    }
+    if (index == -1) {
+      index = sections.indexWhere((element) {
+        final contents = element['contents'];
+        return contents is List &&
+            contents.isNotEmpty &&
+            contents.first is MediaItem;
+      });
+    }
+    if (index == -1) return null;
+    return Map<String, dynamic>.from(sections.removeAt(index) as Map);
+  }
+
+  /// Last-resort quick picks source for the new YouTube Music home response:
+  /// open the first album/playlist on the home page and use its songs. If that
+  /// fails, fall back to chart tracks.
+  Future<Map<String, dynamic>?> _fallbackSongs(List<dynamic> sections) async {
+    for (final section in sections) {
+      final contents = section['contents'];
+      if (contents is! List || contents.isEmpty) continue;
+      final first = contents.first;
+      String? id;
+      if (first is Album) {
+        id = first.audioPlaylistId ?? first.browseId;
+      } else if (first is Playlist) {
+        id = first.playlistId;
+      }
+      if (id == null) continue;
+      try {
+        final tracks = (await _musicServices.getPlaylistOrAlbumSongs(
+            playlistId: id))['tracks'];
+        if (tracks is List && tracks.isNotEmpty) {
+          return {
+            'title': section['title'] ?? "Songs",
+            'contents': tracks,
+          };
+        }
+      } catch (e) {
+        printERROR("Could not load songs for $id");
+      }
+    }
+
+    for (final category in ["TR", "TMV"]) {
+      try {
+        final charts = await _musicServices.getCharts(category);
+        for (final chart in charts) {
+          final contents = chart['contents'];
+          if (contents is List && contents.isNotEmpty) {
+            return {
+              'title': chart['title'] ?? "Songs",
+              'contents': contents,
+            };
+          }
+        }
+      } catch (e) {
+        printERROR("Charts ($category) currently not available!");
+      }
+    }
+    return null;
   }
 
   List _setContentList(
@@ -180,17 +244,18 @@ class HomeScreenController extends GetxController {
   ) {
     List contentTemp = [];
     for (var content in contents) {
-      if((content["contents"]).isEmpty) continue;
-      if ((content["contents"][0]).runtimeType == Playlist) {
+      final list = content["contents"];
+      if (list is! List || list.isEmpty) continue;
+      if (list[0].runtimeType == Playlist) {
         final tmp = PlaylistContent(
-            playlistList: (content["contents"]).whereType<Playlist>().toList(),
+            playlistList: list.whereType<Playlist>().toList(),
             title: content["title"]);
         if (tmp.playlistList.length >= 2) {
           contentTemp.add(tmp);
         }
-      } else if ((content["contents"][0]).runtimeType == Album) {
+      } else if (list[0].runtimeType == Album) {
         final tmp = AlbumContent(
-            albumList: (content["contents"]).whereType<Album>().toList(),
+            albumList: list.whereType<Album>().toList(),
             title: content["title"]);
         if (tmp.albumList.length >= 2) {
           contentTemp.add(tmp);
@@ -204,18 +269,22 @@ class HomeScreenController extends GetxController {
     QuickPicks? quickPicks_;
     if (val == 'QP') {
       final homeContentListMap = await _musicServices.getHome(limit: 3);
-      quickPicks_ = QuickPicks(
-          List<MediaItem>.from(homeContentListMap[0]["contents"]),
-          title: homeContentListMap[0]["title"]);
+      final con = _takeSongsSection(homeContentListMap, "Quick picks") ??
+          await _fallbackSongs(homeContentListMap);
+      if (con != null) {
+        quickPicks_ = QuickPicks(List<MediaItem>.from(con["contents"]),
+            title: con["title"] ?? "Quick picks");
+      }
     } else if (val == "TMV" || val == 'TR') {
       try {
         final charts = await _musicServices.getCharts(val);
-        final index = charts.indexWhere((element) =>
-            element['title'] ==
-            (val == "TMV" ? "Top Music Videos" : "Trending"));
-        quickPicks_ = QuickPicks(
-            List<MediaItem>.from(charts[index]["contents"]),
-            title: charts[index]["title"]);
+        final con = _takeSongsSection(
+                charts, val == "TMV" ? "Top Music Videos" : "Trending") ??
+            await _fallbackSongs(charts);
+        if (con != null) {
+          quickPicks_ = QuickPicks(List<MediaItem>.from(con["contents"]),
+              title: con["title"] ?? "Songs");
+        }
       } catch (e) {
         printERROR(
             "Seems ${val == "TMV" ? "Top music videos" : "Trending songs"} currently not available!");

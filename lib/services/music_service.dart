@@ -45,7 +45,11 @@ class MusicServices extends getx.GetxService {
     super.onInit();
   }
 
-  final dio = Dio();
+  final dio = Dio(BaseOptions(
+    connectTimeout: const Duration(seconds: 15),
+    receiveTimeout: const Duration(seconds: 20),
+    sendTimeout: const Duration(seconds: 15),
+  ));
 
   Future<void> init() async {
     //check visitor id in data base, if not generate one , set lang code
@@ -109,7 +113,7 @@ class MusicServices extends getx.GetxService {
   }
 
   Future<Response> _sendRequest(String action, Map<dynamic, dynamic> data,
-      {additionalParams = ""}) async {
+      {additionalParams = "", int retries = 1}) async {
     //print("$baseUrl$action$fixedParms$additionalParams          data:$data");
     try {
       final response =
@@ -121,10 +125,17 @@ class MusicServices extends getx.GetxService {
 
       if (response.statusCode == 200) {
         return response;
-      } else {
-        return _sendRequest(action, data, additionalParams: additionalParams);
       }
+      if (retries > 0) {
+        return _sendRequest(action, data,
+            additionalParams: additionalParams, retries: retries - 1);
+      }
+      throw NetworkError();
     } on DioException catch (e) {
+      if (retries > 0) {
+        return _sendRequest(action, data,
+            additionalParams: additionalParams, retries: retries - 1);
+      }
       printINFO("Error $e");
       throw NetworkError();
     }
@@ -654,13 +665,61 @@ class MusicServices extends getx.GetxService {
 
     results = nav(results, ['sectionListRenderer', 'contents']);
 
-    if (results.length == 1 && results[0]['itemSectionRenderer'] != null) {
-      return searchResults;
+    // Newer YouTube Music search responses return a flat list of
+    // `itemSectionRenderer`s (plus a `musicCardShelfRenderer` for the top
+    // result) instead of the old grouped `musicShelfRenderer`s. Collect those
+    // items and group them by type so the UI still gets Songs, Videos,
+    // Albums, Artists and Playlists.
+    final List<dynamic> flatResults = [];
+    final List<dynamic> shelfResults = [];
+
+    for (final res in results) {
+      if (res is! Map) continue;
+      if (res['musicShelfRenderer'] != null) {
+        shelfResults.add(res);
+      } else if (res['itemSectionRenderer'] != null) {
+        final contents = nav(res, ['itemSectionRenderer', 'contents']) ?? [];
+        for (final item in contents) {
+          if (item is Map && item['musicResponsiveListItemRenderer'] != null) {
+            flatResults.add(item);
+          }
+        }
+      }
+      // Skip musicCardShelfRenderer: the top result duplicates items that are
+      // already present in the flat list.
+    }
+
+    if (filter == null && flatResults.isNotEmpty) {
+      final seenIds = <String>{};
+      for (final item in flatResults) {
+        try {
+          final renderer = item['musicResponsiveListItemRenderer'];
+          if (renderer is! Map) continue;
+          final categoryKey =
+              _searchCategoryFromRenderer(renderer.cast<String, dynamic>());
+          if (categoryKey == null) continue;
+          final parsed = parseSearchResults(
+              [item], const ['artist', 'playlist', 'song', 'video', 'station'],
+              null, categoryKey);
+          for (final result in parsed) {
+            final id = _searchResultId(result);
+            if (id != null && !seenIds.add(id)) continue;
+            final existing = searchResults[categoryKey];
+            if (existing is List) {
+              existing.add(result);
+            } else {
+              searchResults[categoryKey] = <dynamic>[result];
+            }
+          }
+        } catch (e) {
+          printINFO("Skipped unparsable search result: $e");
+        }
+      }
     }
 
     String? type;
 
-    for (var res in results) {
+    for (var res in shelfResults) {
       String category;
       if (res['musicShelfRenderer'] != null) {
         dynamic itemResults = res['musicShelfRenderer']['contents'];
@@ -726,6 +785,73 @@ class MusicServices extends getx.GetxService {
     }
 
     return searchResults;
+  }
+
+  /// Maps a flat `musicResponsiveListItemRenderer` from the new search
+  /// response to the tab name it belongs to.
+  String? _searchCategoryFromRenderer(Map<String, dynamic> item) {
+    final typeText = nav(item, [
+      'flexColumns',
+      1,
+      'musicResponsiveListItemFlexColumnRenderer',
+      'text',
+      'runs',
+      0,
+      'text'
+    ]);
+    switch (typeText) {
+      case 'Song':
+        return 'Songs';
+      case 'Video':
+        return 'Videos';
+      case 'Album':
+        return 'Albums';
+      case 'Artist':
+        return 'Artists';
+      case 'Playlist':
+        return 'Playlists';
+      case 'Community playlist':
+        return 'Community playlists';
+      case 'Featured playlist':
+        return 'Featured playlists';
+    }
+
+    final pageType = nav(item, [
+      'navigationEndpoint',
+      'browseEndpoint',
+      'browseEndpointContextSupportedConfigs',
+      'browseEndpointContextMusicConfig',
+      'pageType'
+    ]);
+    if (pageType == 'MUSIC_PAGE_TYPE_ARTIST') return 'Artists';
+    if (pageType == 'MUSIC_PAGE_TYPE_ALBUM') return 'Albums';
+    if (pageType == 'MUSIC_PAGE_TYPE_PLAYLIST') return 'Playlists';
+
+    final videoType = nav(item, [
+      ...play_button,
+      'playNavigationEndpoint',
+      'watchEndpoint',
+      'watchEndpointMusicSupportedConfigs',
+      'watchEndpointMusicConfig',
+      'musicVideoType'
+    ]);
+    if (videoType != null) {
+      return videoType == 'MUSIC_VIDEO_TYPE_ATV' ? 'Songs' : 'Videos';
+    }
+    return null;
+  }
+
+  String? _searchResultId(dynamic result) {
+    try {
+      if (result is MediaItem) return result.id;
+      final browseId = (result as dynamic).browseId;
+      if (browseId != null) return browseId.toString();
+    } catch (_) {}
+    try {
+      final playlistId = (result as dynamic).playlistId;
+      if (playlistId != null) return playlistId.toString();
+    } catch (_) {}
+    return null;
   }
 
   Future<Map<String, dynamic>> getSearchContinuation(Map additionalParamsNext,

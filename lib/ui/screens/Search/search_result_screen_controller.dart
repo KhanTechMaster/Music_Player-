@@ -52,8 +52,11 @@ class SearchResultScreenController extends GetxController
             separatedResultContent[railItems[value - 1]].isEmpty)) {
       final tabName = railItems[value - 1];
       final itemCount = (tabName == 'Songs' || tabName == 'Videos') ? 25 : 10;
+      final searchEndpoints = resultContent['searchEndpoint'];
+      final filterParams =
+          searchEndpoints is Map ? searchEndpoints[tabName] : null;
       final x = await musicServices.search(queryString.value,
-          filter: tabName.replaceAll(" ", "_").toLowerCase(), limit: itemCount, filterParams: resultContent['searchEndpoint'][tabName]);
+          filter: tabName.replaceAll(" ", "_").toLowerCase(), limit: itemCount, filterParams: filterParams);
       separatedResultContent[tabName] = x[tabName];
       additionalParamNext[tabName] = x['params'];
       isSeparatedResultContentFetced.value = true;
@@ -62,7 +65,7 @@ class SearchResultScreenController extends GetxController
         double maxScroll = scrollController.position.maxScrollExtent;
         double currentScroll = scrollController.position.pixels;
         if (currentScroll >= maxScroll / 2 &&
-            additionalParamNext[tabName]['additionalParams'] !=
+            additionalParamNext[tabName]?['additionalParams'] !=
                 '&ctoken=null&continuation=null') {
           if (!continuationInProgress) {
             printINFO("Acchhsk");
@@ -96,7 +99,12 @@ class SearchResultScreenController extends GetxController
     final args = Get.arguments;
     if (args != null) {
       queryString.value = args;
-      resultContent.value = await musicServices.search(args);
+      try {
+        resultContent.value = await musicServices.search(args);
+      } catch (e) {
+        resultContent.value = {};
+        printINFO("Search failed: $e");
+      }
       final allKeys = resultContent.keys.where((element) => ([
             "Songs",
             "Videos",

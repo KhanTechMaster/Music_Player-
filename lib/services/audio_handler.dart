@@ -853,10 +853,23 @@ class MyAudioHandler extends BaseAudioHandler with GetxServiceMixin {
 
       if (streamInfo == null) {
         final token = RootIsolateToken.instance;
-        final streamInfoJson =
-            await Isolate.run(() => getStreamInfo(songId, token));
-        streamInfo = HMStreamingData.fromJson(streamInfoJson);
-        if (streamInfo.playable) songsUrlCacheBox.put(songId, streamInfoJson);
+        try {
+          final streamInfoJson = await Isolate.run(
+                  () => getStreamInfo(songId, token))
+              .timeout(const Duration(seconds: 60));
+          streamInfo = HMStreamingData.fromJson(streamInfoJson);
+          if (streamInfo.playable) {
+            songsUrlCacheBox.put(songId, streamInfoJson);
+          }
+        } catch (e) {
+          // Keep the player usable when extraction fails or hangs instead of
+          // leaving the UI stuck on the loading state.
+          printINFO("Failed to load stream for $songId: $e");
+          streamInfo = HMStreamingData(
+            playable: false,
+            statusMSG: "Unable to load song. Please try again.",
+          );
+        }
       }
 
       streamInfo.setQualityIndex(qualityIndex as int);
