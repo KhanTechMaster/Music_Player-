@@ -2,10 +2,10 @@
 AppId=B9F6E402-0CAE-4045-BDE6-14BD6C39C4EA
 AppVersion=1.12.2+27
 AppName=Music Player
-AppPublisher=myuser
-AppPublisherURL=https://github.com/myuser/Music-Player
-AppSupportURL=https://github.com/myuser/Music-Player
-AppUpdatesURL=https://github.com/myuser/Music-Player
+AppPublisher=KhanTechMaster
+AppPublisherURL=https://github.com/KhanTechMaster/Music_Player-
+AppSupportURL=https://github.com/KhanTechMaster/Music_Player-
+AppUpdatesURL=https://github.com/KhanTechMaster/Music_Player-
 DefaultDirName={autopf}\harmonymusic
 DisableProgramGroupPage=yes
 OutputDir=.

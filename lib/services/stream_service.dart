@@ -10,24 +10,34 @@ class StreamProvider {
 
   static Future<StreamProvider> fetch(String videoId) async {
     final yt = YoutubeExplode();
-    
+
     try {
       final res = await yt.videos.streamsClient.getManifest(videoId);
       final audio = res.audioOnly;
+      final formats = audio
+          .map((e) => Audio(
+              itag: e.tag,
+              audioCodec:
+                  e.audioCodec.contains('mp') ? Codec.mp4a : Codec.opus,
+              bitrate: e.bitrate.bitsPerSecond,
+              // youtube_explode_dart 3.x no longer exposes loudness/approx
+              // duration on stream info. Keep neutral defaults so playback
+              // and volume normalization continue to work.
+              duration: 0,
+              loudnessDb: -5.0,
+              url: e.url.toString(),
+              size: e.size.totalBytes))
+          .toList();
+
+      if (formats.isEmpty) {
+        return StreamProvider(
+          playable: false,
+          statusMSG: "No audio streams available",
+        );
+      }
+
       return StreamProvider(
-          playable: true,
-          statusMSG: "OK",
-          audioFormats: audio
-              .map((e) => Audio(
-                  itag: e.tag,
-                  audioCodec:
-                      e.audioCodec.contains('mp') ? Codec.mp4a : Codec.opus,
-                  bitrate: e.bitrate.bitsPerSecond,
-                  duration: e.duration ?? 0,
-                  loudnessDb: e.loudnessDb,
-                  url: e.url.toString(),
-                  size: e.size.totalBytes))
-              .toList());
+          playable: true, statusMSG: "OK", audioFormats: formats);
     } catch (e) {
       if (e is SocketException) {
         return StreamProvider(
@@ -37,7 +47,7 @@ class StreamProvider {
       } else if (e is VideoUnplayableException) {
         return StreamProvider(
           playable: false,
-          statusMSG: e.reason ?? "Song is unplayable",
+          statusMSG: e.message,
         );
       } else if (e is VideoRequiresPurchaseException) {
         return StreamProvider(
@@ -60,6 +70,8 @@ class StreamProvider {
           statusMSG: "Unknown error occurred",
         );
       }
+    } finally {
+      yt.close();
     }
   }
 
@@ -123,7 +135,7 @@ class Audio {
       itag: json['itag'],
       duration: json["approxDurationMs"] ?? 0,
       bitrate: json["bitrate"] ?? 0,
-      loudnessDb: (json['loudnessDb'])?.toDouble() ?? 0.0,
+      loudnessDb: (json['loudnessDb'])?.toDouble() ?? -5.0,
       url: json['url'],
       size: json["size"] ?? 0);
 }

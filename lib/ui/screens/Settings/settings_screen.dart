@@ -57,7 +57,7 @@ class SettingsScreen extends StatelessWidget {
                             onTap: () {
                               launchUrl(
                                 Uri.parse(
-                                  'https://github.com/myuser/Music-Player/releases/latest',
+                                  'https://github.com/KhanTechMaster/Music_Player-/releases/latest',
                                 ),
                                 mode: LaunchMode.externalApplication,
                               );
@@ -669,7 +669,7 @@ class SettingsScreen extends StatelessWidget {
                     onTap: () {
                       launchUrl(
                         Uri.parse(
-                          'https://github.com/myuser/Music-Player',
+                          'https://github.com/KhanTechMaster/Music_Player-',
                         ),
                         mode: LaunchMode.externalApplication,
                       );

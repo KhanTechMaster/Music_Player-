@@ -30,7 +30,7 @@ class NewVersionDialog extends StatelessWidget {
                       onPressed: () {
                         launchUrl(
                           Uri.parse(
-                            'https://github.com/myuser/Music-Player/releases/latest',
+                            'https://github.com/KhanTechMaster/Music_Player-/releases/latest',
                           ),
                           mode: LaunchMode.externalApplication,
                         );

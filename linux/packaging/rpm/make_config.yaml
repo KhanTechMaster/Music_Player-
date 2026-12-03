@@ -4,7 +4,7 @@ group: Application/Multimedia
 vendor: anandnet
 packager: anandnet
 license: GPLv3
-url: https://github.com/myuser/Music-Player
+url: https://github.com/KhanTechMaster/Music_Player-
 
 requires:
   - mpv-libs

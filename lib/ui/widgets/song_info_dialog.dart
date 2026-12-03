@@ -12,6 +12,7 @@ class SongInfoDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Map<dynamic, dynamic> streamInfo = _getStreamInfo(song.id);
+    final approxDurationMs = streamInfo["approxDurationMs"];
     return CommonDialog(
       child: SizedBox(
         height: Get.mediaQuery.size.height * .7,
@@ -33,7 +34,7 @@ class SongInfoDialog extends StatelessWidget {
                 InfoItem(
                     title: "duration".tr,
                     value:
-                        "${streamInfo["approxDurationMs"] ?? song.duration?.inMilliseconds ?? "NA"} ms"),
+                        "${(approxDurationMs is num && approxDurationMs > 0) ? approxDurationMs : (song.duration?.inMilliseconds ?? "NA")} ms"),
                 InfoItem(
                     title: "audioCodec".tr,
                     value: streamInfo["audioCodec"] ?? "NA"),

@@ -164,7 +164,7 @@ void sortArtist(
 Future<bool> newVersionCheck(String currentVersion) async {
   try {
     final tags = (await Dio()
-            .get("https://api.github.com/repos/myuser/Music-Player/tags"))
+            .get("https://api.github.com/repos/KhanTechMaster/Music_Player-/tags"))
         .data;
     final availableVersion = tags[0]['name'] as String;
     List currentVersion_ = currentVersion.substring(1).split(".");
