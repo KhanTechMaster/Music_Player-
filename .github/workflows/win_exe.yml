@@ -4,7 +4,9 @@ on: workflow_dispatch
 
 jobs:
   build-windows-exe:
-    runs-on: windows-latest
+    # Flutter 3.24.2 only knows the VS 2019 and VS 2022 CMake generators.
+    # windows-latest is now a VS 2026 image, so pin the VS 2022 runner.
+    runs-on: windows-2022
 
     steps:
       - uses: actions/checkout@v4
